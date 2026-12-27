@@ -118,3 +118,30 @@ final class PairingDiscovery: NSObject, @preconcurrency NetServiceBrowserDelegat
         lines.append("\(sender.port)\t\(value("identifier"))\t\(value("authTag"))")
     }
 }
+
+/// Annuncia l'app come computer abbinabile: compare in Impostazioni → Privacy e sicurezza → Modalità sviluppatore.
+@MainActor
+final class PairingAdvertisement: NSObject, @preconcurrency NetServiceDelegate {
+    private let service: NetService
+    private let onFailure: () -> Void
+
+    init(_ offer: Engine.PairingOffer, onFailure: @escaping () -> Void) {
+        service = NetService(domain: "", type: "_remotepairing-pairable-host._tcp.",
+                             name: offer.serviceName, port: Int32(offer.port))
+        self.onFailure = onFailure
+        super.init()
+        service.delegate = self
+        service.setTXTRecord(NetService.data(fromTXTRecord: offer.records))
+        service.publish()
+    }
+
+    func stop() {
+        service.delegate = nil
+        service.stop()
+    }
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        Log.shared.add("annuncio non riuscito: \(errorDict)")
+        onFailure()
+    }
+}

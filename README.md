@@ -6,7 +6,7 @@ Un'app per iPhone che torna indietro in qualsiasi app, senza jailbreak. Un pulsa
 
 ## Come funziona
 
-1. L'app si collega ai servizi sviluppatore dello stesso iPhone, tramite LocalDevVPN e un file di pairing creato con [idevice_pair](https://github.com/jkcoxson/idevice_pair).
+1. L'app si collega ai servizi sviluppatore dello stesso iPhone, tramite LocalDevVPN e un file di pairing che crea da sola, come fa [idevice_pair](https://github.com/jkcoxson/idevice_pair) dal computer.
 2. Apre il servizio HID di CoreDevice, quello che Xcode usa per comandare un iPhone dal Mac.
 3. Quando attivi il comando, invia uno swipe dal bordo sinistro. Per l'app aperta è come se lo facessi con il dito.
 
@@ -26,7 +26,7 @@ Serve macOS, ma basta GitHub: carica questa cartella in un repository. Il workfl
 
 1. Attiva la Modalità sviluppatore in Impostazioni → Privacy e sicurezza.
 2. Installa LocalDevVPN dall'App Store e attivala.
-3. Al computer, con idevice_pair, scegli **Remote pairing**, crea il file e salvalo. Mandalo all'iPhone e importalo in Indietro. Con la modifica in `extra/idevice_pair-indietro.patch`, idevice_pair mostra Indietro nell'elenco e scrive il file direttamente nell'app.
+3. In Indietro premi **Crea il file su questo iPhone**, poi vai in Impostazioni → Privacy e sicurezza → Modalità sviluppatore e tocca la voce **Indietro**. In alternativa crea il file al computer con idevice_pair (**Remote pairing**) e importalo. Con la modifica in `extra/idevice_pair-indietro.patch`, idevice_pair lo scrive direttamente nell'app.
 4. In Indietro premi **Prepara**, poi **Prova lo swipe**.
 5. In Comandi Rapidi crea un comando con l'azione **Indietro** e assegnalo:
    - AssistiveTouch: Impostazioni → Accessibilità → Tocco → AssistiveTouch → Tocco singolo. Tieni il pulsante sul bordo destro, perché a sinistra coprirebbe il punto da cui parte lo swipe.
@@ -36,7 +36,7 @@ Il file di pairing dà accesso ai servizi sviluppatore dell'iPhone: non condivid
 
 ## Struttura
 
-- `engine/`: motore Rust, con i gesti in `gesture.rs` e la connessione in `lib.rs`
+- `engine/`: motore Rust, con i gesti in `gesture.rs`, l'abbinamento in `pairing.rs` e la connessione in `lib.rs`
 - `App/`: app SwiftUI e azioni per Comandi Rapidi
 - `extra/`: la modifica per idevice_pair
 

@@ -29,7 +29,15 @@ final class Controller: ObservableObject {
         case failed(String)
     }
 
+    enum Pairing: Equatable {
+        case idle
+        case waiting
+        case done
+        case failed(String)
+    }
+
     @Published private(set) var phase = Phase.idle
+    @Published private(set) var pairing = Pairing.idle
     @Published private(set) var hasPairingFile = false
 
     private var defaults: UserDefaults { .standard }
@@ -48,7 +56,42 @@ final class Controller: ObservableObject {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         try Data(contentsOf: url).write(to: pairingFile, options: .atomic)
+        pairing = .idle
         refresh()
+    }
+
+    // MARK: - File di pairing
+
+    /// Il nome che si vede in Impostazioni.
+    static let pairingName = "Indietro"
+
+    /// Crea il file senza computer: l'utente sceglie Indietro in Impostazioni mentre l'app resta viva in background.
+    func createPairingFile() async {
+        guard pairing != .waiting else { return }
+        pairing = .waiting
+        KeepAlive.shared.start()
+        var advertisement: PairingAdvertisement?
+        var advertisingFailed = false
+        do {
+            let offer = try await Engine.preparePairing(name: Self.pairingName)
+            advertisement = PairingAdvertisement(offer) {
+                advertisingFailed = true
+                Engine.cancelPairing()
+            }
+            try await Engine.acceptPairing(to: pairingFile)
+            pairing = .done
+        } catch {
+            pairing = .failed(advertisingFailed
+                ? "Consenti l'accesso alla rete locale in Impostazioni → App → Indietro, poi riprova."
+                : error.localizedDescription)
+        }
+        advertisement?.stop()
+        refresh()
+        updateKeepAlive()
+    }
+
+    func cancelPairing() {
+        Engine.cancelPairing()
     }
 
     // MARK: - Preparazione

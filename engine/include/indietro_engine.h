@@ -24,4 +24,11 @@ int32_t in_mount_ddi(const char *image, const char *manifest, const char *trust_
 // x, y sono frazioni dello schermo (0-1). Il flusso resta aperto per idle_seconds dopo l'ultimo gesto.
 int32_t in_back(uint8_t kind, float x, float y, uint32_t idle_seconds, char **error);
 
+// Crea il file di pairing su questo iPhone (iOS 27+). Dopo in_pair_prepare l'app annuncia il servizio Bonjour
+// `_remotepairing-pairable-host._tcp` con nome, porta e record TXT ("chiave\tvalore", uno per riga) restituiti, poi
+// chiama in_pair_accept, che attende fino a dieci minuti. in_pair_cancel si puo' chiamare da qualsiasi thread.
+int32_t in_pair_prepare(const char *name, char **service_name, char **records, uint16_t *port, char **error);
+int32_t in_pair_accept(const char *path, char **error);
+void in_pair_cancel(void);
+
 #endif

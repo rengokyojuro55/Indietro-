@@ -6,6 +6,7 @@
 //! port follows idevice_pair (MIT, https://github.com/jkcoxson/idevice_pair). Built on idevice (MIT).
 
 mod gesture;
+mod pairing;
 mod stream;
 
 use std::{
@@ -46,10 +47,15 @@ const NOT_SENT: i32 = 2;
 
 // MARK: - State
 
+/// The pairing connection the tunnel was opened from.
+type Control = RemotePairingClient<RpPairingSocket<TcpStream>>;
+
 struct Session {
     adapter: AdapterHandle,
     handshake: RsdHandshake,
     hid: Option<HidSession>,
+    /// Kept open for as long as the tunnel, as idevice_pair does.
+    _control: Control,
 }
 
 struct HidSession {
@@ -188,9 +194,9 @@ pub unsafe extern "C" fn in_connect(
         let mut last_error = String::new();
         for port in ports {
             match open_tunnel(host, port, &mut file).await {
-                Ok((adapter, handshake)) => {
+                Ok((adapter, handshake, control)) => {
                     log(&format!("connesso su {host}:{port}, {} servizi", handshake.services.len()));
-                    *session().lock().await = Some(Session { adapter, handshake, hid: None });
+                    *session().lock().await = Some(Session { adapter, handshake, hid: None, _control: control });
                     return Ok(port);
                 }
                 Err(e) => {
@@ -209,7 +215,7 @@ async fn open_tunnel(
     host: IpAddr,
     port: u16,
     file: &mut RpPairingFile,
-) -> Result<(AdapterHandle, RsdHandshake), String> {
+) -> Result<(AdapterHandle, RsdHandshake, Control), String> {
     let socket = step("connessione", CONNECT_TIMEOUT, TcpStream::connect((host, port))).await?;
     let mut client = RemotePairingClient::new(RpPairingSocket::new(socket), "Indietro");
     step("verifica del pairing", TUNNEL_TIMEOUT, client.connect(file, || async { String::new() })).await?;
@@ -226,7 +232,7 @@ async fn open_tunnel(
     let mut adapter = adapter.to_async_handle();
     let rsd = step("RSD", TUNNEL_TIMEOUT, adapter.connect(rsd_port)).await?;
     let handshake = step("elenco servizi", TUNNEL_TIMEOUT, RsdHandshake::new(rsd)).await?;
-    Ok((adapter, handshake))
+    Ok((adapter, handshake, client))
 }
 
 async fn disconnect() {

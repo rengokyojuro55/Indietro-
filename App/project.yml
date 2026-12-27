@@ -23,12 +23,12 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSLocalNetworkUsageDescription: Indietro parla con i servizi sviluppatore di questo stesso iPhone attraverso la VPN locale.
-        NSBonjourServices: [_remotepairing._tcp]
+        NSBonjourServices: [_remotepairing._tcp, _remotepairing-pairable-host._tcp]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.indietro.app
-        MARKETING_VERSION: 0.1.0
-        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 0.2.0
+        CURRENT_PROJECT_VERSION: 2
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridging.h
         HEADER_SEARCH_PATHS: $(SRCROOT)/../engine/include

@@ -10,6 +10,8 @@ enum BackKind: UInt8 {
 /// Le chiamate al motore Rust, una alla volta e fuori dal thread principale.
 enum Engine {
     private static let queue = DispatchQueue(label: "Indietro.engine")
+    /// L'attesa dell'abbinamento dura minuti: su una coda sua non blocca il resto.
+    private static let pairingQueue = DispatchQueue(label: "Indietro.pairing")
 
     struct Failure: LocalizedError, CustomLocalizedStringResourceConvertible {
         let message: String
@@ -36,7 +38,8 @@ enum Engine {
 
     private typealias ErrorOut = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
 
-    private static func run<T>(_ body: @escaping (ErrorOut) -> (Int32, T)) async throws -> T {
+    private static func run<T>(on queue: DispatchQueue = queue,
+                               _ body: @escaping (ErrorOut) -> (Int32, T)) async throws -> T {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
             queue.async {
                 var error: UnsafeMutablePointer<CChar>?
@@ -92,6 +95,45 @@ enum Engine {
         try await run { error in
             (in_back(kind.rawValue, Float(x), Float(y), UInt32(clamping: idleSeconds), error), ())
         }
+    }
+
+    // MARK: - File di pairing creato su questo iPhone
+
+    /// Quello che serve per annunciare l'app con Bonjour.
+    struct PairingOffer {
+        let serviceName: String
+        let records: [String: Data]
+        let port: UInt16
+    }
+
+    static func preparePairing(name: String) async throws -> PairingOffer {
+        try await run(on: pairingQueue) { error in
+            var serviceName: UnsafeMutablePointer<CChar>?
+            var text: UnsafeMutablePointer<CChar>?
+            var port: UInt16 = 0
+            let code = in_pair_prepare(name, &serviceName, &text, &port, error)
+            var records: [String: Data] = [:]
+            for line in (text.map { String(cString: $0) } ?? "").split(separator: "\n") {
+                let parts = line.split(separator: "\t", maxSplits: 1)
+                if parts.count == 2 { records[String(parts[0])] = Data(parts[1].utf8) }
+            }
+            let offer = PairingOffer(serviceName: serviceName.map { String(cString: $0) } ?? "",
+                                     records: records, port: port)
+            in_free(serviceName)
+            in_free(text)
+            return (code, offer)
+        }
+    }
+
+    /// Attende che questo iPhone completi l'abbinamento, poi scrive il file.
+    static func acceptPairing(to file: URL) async throws {
+        try await run(on: pairingQueue) { error in
+            (in_pair_accept(file.path, error), ())
+        }
+    }
+
+    static func cancelPairing() {
+        in_pair_cancel()
     }
 }
 

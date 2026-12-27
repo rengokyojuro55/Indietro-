@@ -37,6 +37,7 @@ struct MainView: View {
     var body: some View {
         NavigationStack {
             Form {
+                pairing
                 setup
                 if isReady { test }
                 triggers
@@ -59,12 +60,38 @@ struct MainView: View {
         }
     }
 
+    private var pairing: some View {
+        Section {
+            switch controller.pairing {
+            case .waiting:
+                HStack(spacing: 12) { ProgressView(); Text("In attesa di Impostazioni…").bold() }
+                Text("1. Lascia aperta questa app e passa a **Impostazioni**.")
+                Text("2. Vai in **Privacy e sicurezza → Modalità sviluppatore**.")
+                Text("3. In fondo tocca la voce con il nome **\(Controller.pairingName)** e conferma.")
+                Text("4. Torna qui.")
+                Button("Annulla", role: .destructive) { controller.cancelPairing() }
+            default:
+                if controller.hasPairingFile {
+                    Label("File di pairing presente", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                if case .failed(let text) = controller.pairing {
+                    Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+                Button(controller.hasPairingFile ? "Creane uno nuovo" : "Crea il file su questo iPhone") {
+                    Task { await controller.createPairingFile() }
+                }
+                Button("Importa un file…") { importing = true }
+                if let importError { Text(importError).foregroundStyle(.red) }
+            }
+        } header: {
+            Text("1. File di pairing")
+        } footer: {
+            Text("Serve il Wi-Fi acceso e l'accesso alla rete locale. Il file resta su questo iPhone: non condividerlo.")
+        }
+    }
+
     private var setup: some View {
         Section {
-            Button(controller.hasPairingFile ? "Sostituisci il file di pairing…" : "Importa il file di pairing…") {
-                importing = true
-            }
-            if let importError { Text(importError).foregroundStyle(.red) }
             Button("Prepara") { Task { await controller.prepare() } }
                 .disabled(!controller.hasPairingFile || isWorking)
             switch controller.phase {
@@ -78,7 +105,7 @@ struct MainView: View {
                 Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             }
         } header: {
-            Text("1. Prepara")
+            Text("2. Prepara")
         } footer: {
             Text("Attiva prima LocalDevVPN. Dopo ogni riavvio dell'iPhone premi di nuovo Prepara.")
         }
@@ -88,7 +115,7 @@ struct MainView: View {
         Section {
             NavigationLink("Prova lo swipe") { TestView() }
         } header: {
-            Text("2. Prova")
+            Text("3. Prova")
         } footer: {
             Text("Si apre una schermata che dopo due secondi deve chiudersi da sola.")
         }
@@ -100,7 +127,7 @@ struct MainView: View {
             Text("**Pulsante sullo schermo:** Impostazioni → Accessibilità → Tocco → AssistiveTouch → Tocco singolo → il tuo comando. Tienilo sul bordo destro.")
             Text("**Retro dell'iPhone:** Impostazioni → Accessibilità → Tocco → Tocco posteriore → Doppio tocco → il tuo comando.")
         } header: {
-            Text("3. Scegli come attivarlo")
+            Text("4. Scegli come attivarlo")
         }
     }
 
