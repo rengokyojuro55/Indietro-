@@ -1,0 +1,50 @@
+name: Pubblica un'IPA già compilata
+
+# Per quando le macchine macOS sono occupate: prende l'IPA di una build riuscita e la mette tra le Release.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID della build riuscita
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Scarica l'IPA
+        run: gh run download "$RUN_ID" -n Indietro-ipa
+      - name: Controlla il contenuto
+        run: |
+          sha256sum Indietro.ipa
+          mkdir ipa && unzip -q Indietro.ipa -d ipa
+          python3 - <<'PY'
+          import pathlib, plistlib
+          app = pathlib.Path("ipa/Payload/Indietro.app")
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          for key in ("CFBundleIdentifier", "CFBundleDisplayName", "MinimumOSVersion", "UIBackgroundModes",
+                      "NSBonjourServices", "UIFileSharingEnabled", "NSLocalNetworkUsageDescription"):
+              print(key, "=", info[key])
+          binary = (app / info["CFBundleExecutable"]).read_bytes()
+          assert binary[:4] == bytes.fromhex("cffaedfe"), "eseguibile non arm64"
+          # Senza questi metadati Comandi Rapidi non vedrebbe le azioni.
+          metadata = b"".join(f.read_bytes() for f in (app / "Metadata.appintents").rglob("*") if f.is_file())
+          for intent in (b"BackIntent", b"BackButtonIntent", b"CloseSheetIntent"):
+              assert intent in metadata, intent
+          print("controllo superato")
+          PY
+      - name: Release
+        run: |
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" -q .head_sha)
+          number=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" -q .run_number)
+          gh release create "build-$number" Indietro.ipa --target "$sha" --title "Indietro 0.1.0 (build $number)" \
+            --notes "Prototipo per iOS 27 o successivo. IPA senza firma: installala con SideStore, AltStore o simili."
