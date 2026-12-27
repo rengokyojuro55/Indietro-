@@ -67,5 +67,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "build-${{ github.run_number }}" App/Indietro.ipa --repo "${{ github.repository }}" \
-            --target "${{ github.sha }}" --title "Indietro 0.1.0 (build ${{ github.run_number }})" \
-            --notes "Prototipo per iOS 27 o successivo. IPA senza firma: installala con SideStore, AltStore o simili."
+            --title "Indietro 0.1.0 (build ${{ github.run_number }})" \
+            --notes "Compilata dal commit ${{ github.sha }}. Prototipo per iOS 27 o successivo. IPA senza firma: installala con SideStore, AltStore o simili."

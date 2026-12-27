@@ -46,5 +46,5 @@ jobs:
         run: |
           sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" -q .head_sha)
           number=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" -q .run_number)
-          gh release create "build-$number" Indietro.ipa --target "$sha" --title "Indietro 0.1.0 (build $number)" \
-            --notes "Prototipo per iOS 27 o successivo. IPA senza firma: installala con SideStore, AltStore o simili."
+          gh release create "build-$number" Indietro.ipa --title "Indietro 0.1.0 (build $number)" \
+            --notes "Compilata dal commit $sha. Prototipo per iOS 27 o successivo. IPA senza firma: installala con SideStore, AltStore o simili."
