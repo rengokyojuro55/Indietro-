@@ -20,7 +20,7 @@ Un'app per iPhone che torna indietro in qualsiasi app, senza jailbreak. Un pulsa
 
 ## Compilare
 
-Serve macOS, ma basta GitHub: carica questa cartella in un repository. Il workflow `Build IPA` parte da solo sul ramo `main` e produce `Indietro-ipa` tra gli artifact. Installa l'IPA con SideStore, AltStore o simili.
+Serve macOS, ma basta GitHub: carica questa cartella in un repository. Il workflow `Build IPA` parte da solo sul ramo `main` e pubblica `Indietro.ipa` tra le Release. Installa l'IPA con SideStore, AltStore o simili.
 
 ## Preparare l'iPhone
 
