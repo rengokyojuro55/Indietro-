@@ -2,7 +2,7 @@
 
 Un'app per iPhone che torna indietro in qualsiasi app, senza jailbreak. Un pulsante di AssistiveTouch, il doppio tocco sul retro o il tasto Azione fanno partire uno swipe dal bordo sinistro nell'app aperta in quel momento.
 
-**Stato: prototipo.** La logica del motore è provata con una simulazione. L'app non è ancora stata compilata per iOS né provata su un iPhone.
+**Stato: prototipo.** L'app si compila su GitHub e i test del motore passano. Non è ancora stata provata su un iPhone.
 
 ## Come funziona
 
