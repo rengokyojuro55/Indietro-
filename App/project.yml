@@ -1,0 +1,38 @@
+# Specifica XcodeGen: la CI genera il progetto con `xcodegen generate`.
+name: Indietro
+options:
+  bundleIdPrefix: io.github.indietro
+  deploymentTarget:
+    iOS: "18.0"
+targets:
+  Indietro:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Indietro
+        CFBundleDevelopmentRegion: it
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Servono a idevice_pair per scrivere pairingFile.plist nei Documenti dell'app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSLocalNetworkUsageDescription: Indietro parla con i servizi sviluppatore di questo stesso iPhone attraverso la VPN locale.
+        NSBonjourServices: [_remotepairing._tcp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.indietro.app
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/../engine/include
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/../engine/target/aarch64-apple-ios/release
+        OTHER_LDFLAGS: -lindietro_engine
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: "NO"

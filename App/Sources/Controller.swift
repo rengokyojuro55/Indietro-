@@ -1,0 +1,140 @@
+import SwiftUI
+import UIKit
+
+/// Impostazioni salvate.
+enum Keys {
+    static let host = "host"
+    static let port = "port"
+    static let height = "height"
+    static let idle = "idleSeconds"
+    static let keepAlive = "keepAlive"
+    static let buttonX = "buttonX"
+    static let buttonY = "buttonY"
+
+    static func register() {
+        UserDefaults.standard.register(defaults: [
+            host: "10.7.0.1", port: 49152, height: 0.5, idle: 60, keepAlive: true, buttonX: 0.07, buttonY: 0.095,
+        ])
+    }
+}
+
+@MainActor
+final class Controller: ObservableObject {
+    static let shared = Controller()
+
+    enum Phase: Equatable {
+        case idle
+        case working(String)
+        case ready(String)
+        case failed(String)
+    }
+
+    @Published private(set) var phase = Phase.idle
+    @Published private(set) var hasPairingFile = false
+
+    private var defaults: UserDefaults { .standard }
+
+    /// Lo stesso nome che idevice_pair usa per le altre app.
+    let pairingFile = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("pairingFile.plist")
+
+    private init() { refresh() }
+
+    func refresh() {
+        hasPairingFile = FileManager.default.fileExists(atPath: pairingFile.path)
+    }
+
+    func importPairingFile(from url: URL) throws {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        try Data(contentsOf: url).write(to: pairingFile, options: .atomic)
+        refresh()
+    }
+
+    // MARK: - Preparazione
+
+    /// Connette, controlla la versione e monta l'immagine sviluppatore se manca (serve dopo ogni riavvio).
+    func prepare() async {
+        measureScreen()
+        do {
+            phase = .working("Mi connetto a questo iPhone…")
+            try await connect()
+            var status = try await Engine.status()
+            guard status.majorVersion >= 27 else {
+                throw Engine.Failure(message: "Serve iOS 27 o successivo: qui c'è iOS \(status.version).")
+            }
+            guard status.developerMode else {
+                throw Engine.Failure(message: "Attiva la Modalità sviluppatore in Impostazioni → Privacy e sicurezza.")
+            }
+            if !status.hidAvailable {
+                phase = .working("Scarico e monto l'immagine sviluppatore…")
+                do {
+                    try await Engine.mount(try await DeveloperDiskImage.files())
+                } catch {
+                    DeveloperDiskImage.clear()
+                    throw error
+                }
+                try await connect()
+                status = try await Engine.status()
+                guard status.hidAvailable else {
+                    throw Engine.Failure(message: "L'immagine è montata ma il servizio dei tocchi non è disponibile.")
+                }
+            }
+            phase = .ready("Pronto su iOS \(status.version)")
+            updateKeepAlive()
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
+    func updateKeepAlive() {
+        guard case .ready = phase, defaults.bool(forKey: Keys.keepAlive) else { return KeepAlive.shared.stop() }
+        KeepAlive.shared.start()
+    }
+
+    /// Prima l'ultima porta buona, poi quella che dice Bonjour.
+    private func connect() async throws {
+        refresh()
+        guard hasPairingFile else { throw Engine.Failure(message: "Manca il file di pairing.") }
+        let host = defaults.string(forKey: Keys.host) ?? "10.7.0.1"
+        var port: UInt16
+        do {
+            port = try await Engine.connect(pairingFile: pairingFile, host: host,
+                                            services: "\(defaults.integer(forKey: Keys.port))")
+        } catch {
+            let services = await PairingDiscovery.services()
+            port = try await Engine.connect(pairingFile: pairingFile, host: host, services: services)
+        }
+        defaults.set(Int(port), forKey: Keys.port)
+    }
+
+    /// Dove sta il pulsante "indietro" delle barre di navigazione su questo schermo.
+    private func measureScreen() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        guard let window = scene?.windows.first, window.bounds.height > 0 else { return }
+        defaults.set(Double(30 / window.bounds.width), forKey: Keys.buttonX)
+        defaults.set(Double((window.safeAreaInsets.top + 22) / window.bounds.height), forKey: Keys.buttonY)
+    }
+
+    // MARK: - Il gesto
+
+    func back(_ kind: BackKind) async throws {
+        do {
+            try await send(kind)
+        } catch let failure as Engine.Failure where failure.canRetry {
+            // La sessione non c'era o è caduta, e nessun tocco è partito.
+            try await connect()
+            try await send(kind)
+        }
+    }
+
+    private func send(_ kind: BackKind) async throws {
+        let point: (x: Double, y: Double)
+        switch kind {
+        case .edgeSwipe: point = (0, defaults.double(forKey: Keys.height))
+        case .topButton: point = (defaults.double(forKey: Keys.buttonX), defaults.double(forKey: Keys.buttonY))
+        case .pullDown: point = (0.5, 0.12)
+        }
+        try await Engine.back(kind, x: point.x, y: point.y, idleSeconds: defaults.integer(forKey: Keys.idle))
+    }
+}

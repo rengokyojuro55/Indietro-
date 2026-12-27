@@ -1,0 +1,12 @@
+diff --git a/src/known_apps.rs b/src/known_apps.rs
+index 1761bb8..66dca01 100644
+--- a/src/known_apps.rs
++++ b/src/known_apps.rs
+@@ -24,6 +24,7 @@ const REMOTE: &[KnownApp] = &[
+     ("Antrag", PLIST),
+     ("Auto Capture", "rpPairingFile.plist"),
+     ("Feather", PLIST),
++    ("Indietro", PLIST),
+     ("Ksign", PLIST),
+     ("LiveContainer", LIVE_CONTAINER),
+     ("Protokolle", PLIST),

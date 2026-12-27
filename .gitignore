@@ -1,0 +1,8 @@
+engine/target/
+App/*.xcodeproj/
+App/build/
+App/ipa/
+App/*.ipa
+App/Sources/Info.plist
+pairingFile.plist
+.DS_Store

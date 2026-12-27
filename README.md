@@ -1,0 +1,45 @@
+# Indietro
+
+Un'app per iPhone che torna indietro in qualsiasi app, senza jailbreak. Un pulsante di AssistiveTouch, il doppio tocco sul retro o il tasto Azione fanno partire uno swipe dal bordo sinistro nell'app aperta in quel momento.
+
+**Stato: prototipo.** La logica del motore è provata con una simulazione. L'app non è ancora stata compilata per iOS né provata su un iPhone.
+
+## Come funziona
+
+1. L'app si collega ai servizi sviluppatore dello stesso iPhone, tramite LocalDevVPN e un file di pairing creato con [idevice_pair](https://github.com/jkcoxson/idevice_pair).
+2. Apre il servizio HID di CoreDevice, quello che Xcode usa per comandare un iPhone dal Mac.
+3. Quando attivi il comando, invia uno swipe dal bordo sinistro. Per l'app aperta è come se lo facessi con il dito.
+
+## Limiti
+
+- **Serve iOS 27 o successivo.** Sulle versioni precedenti Apple rifiuta i tocchi inviati in questo modo.
+- **Non può riconoscere uno swipe dal bordo destro.** iOS non lascia vedere a un'app i tocchi fatti nelle altre. Per questo serve un pulsante o il tocco sul retro.
+- **Funziona dove l'app accetta lo swipe indietro.** Per le altre ci sono le azioni "Tocca il pulsante Indietro" e "Chiudi foglio".
+- **Solo in verticale.**
+- **Dopo ogni riavvio** bisogna riattivare LocalDevVPN e premere Prepara.
+
+## Compilare
+
+Serve macOS, ma basta GitHub: carica questa cartella in un repository. Il workflow `Build IPA` parte da solo sul ramo `main` e produce `Indietro-ipa` tra gli artifact. Installa l'IPA con SideStore, AltStore o simili.
+
+## Preparare l'iPhone
+
+1. Attiva la Modalità sviluppatore in Impostazioni → Privacy e sicurezza.
+2. Installa LocalDevVPN dall'App Store e attivala.
+3. Al computer, con idevice_pair, scegli **Remote pairing**, crea il file e salvalo. Mandalo all'iPhone e importalo in Indietro. Con la modifica in `extra/idevice_pair-indietro.patch`, idevice_pair mostra Indietro nell'elenco e scrive il file direttamente nell'app.
+4. In Indietro premi **Prepara**, poi **Prova lo swipe**.
+5. In Comandi Rapidi crea un comando con l'azione **Indietro** e assegnalo:
+   - AssistiveTouch: Impostazioni → Accessibilità → Tocco → AssistiveTouch → Tocco singolo. Tieni il pulsante sul bordo destro, perché a sinistra coprirebbe il punto da cui parte lo swipe.
+   - Retro dell'iPhone: Impostazioni → Accessibilità → Tocco → Tocco posteriore.
+
+Il file di pairing dà accesso ai servizi sviluppatore dell'iPhone: non condividerlo e non caricarlo su GitHub.
+
+## Struttura
+
+- `engine/`: motore Rust, con i gesti in `gesture.rs` e la connessione in `lib.rs`
+- `App/`: app SwiftUI e azioni per Comandi Rapidi
+- `extra/`: la modifica per idevice_pair
+
+## Crediti
+
+Licenza MIT. Usa [idevice](https://github.com/jkcoxson/idevice) di Jackson Coxson. Connessione e invio dei tocchi derivano da [TapFlow](https://github.com/Hilbert0619/TapFlow). La scelta della porta segue idevice_pair.

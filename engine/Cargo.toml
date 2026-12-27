@@ -1,0 +1,32 @@
+[package]
+name = "indietro-engine"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Gesto indietro globale per iPhone, tramite i servizi sviluppatore del dispositivo stesso"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+idevice = { version = "=0.1.68", default-features = false, features = [
+  "ring",
+  "tcp",
+  "tunnel_tcp_stack",
+  "rsd",
+  "core_device",
+  "display_stream",
+  "mobile_image_mounter",
+  "tss",
+  "remote_pairing",
+] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros", "net"] }
+uuid = { version = "1", features = ["v4"] }
+plist = "1.8"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

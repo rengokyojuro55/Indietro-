@@ -1,0 +1,52 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test del motore
+        working-directory: engine
+        run: cargo test
+
+  ipa:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Motore Rust per iPhone
+        working-directory: engine
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo build --release --target aarch64-apple-ios
+      - name: App (senza firma)
+        working-directory: App
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -quiet -project Indietro.xcodeproj -scheme Indietro -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - name: IPA
+        working-directory: App
+        run: |
+          app=build/Build/Products/Release-iphoneos/Indietro.app
+          codesign --force --sign - "$app"
+          mkdir -p ipa/Payload && cp -R "$app" ipa/Payload/
+          (cd ipa && zip -qry ../Indietro.ipa Payload)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Indietro-ipa
+          path: App/Indietro.ipa
