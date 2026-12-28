@@ -13,17 +13,20 @@ use std::{
     ffi::{CStr, CString, c_char},
     net::IpAddr,
     sync::{
-        Mutex as StdMutex, OnceLock,
+        Arc, Mutex as StdMutex, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
 
 use idevice::{
-    ReadWrite, RsdService,
+    IdeviceError, ReadWrite, RsdService,
     core_device::{
         DisplayServiceClient,
-        hid::{TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient},
+        hid::{
+            DigitizerEdge, DigitizerEventType, DigitizerTarget, IndigoHidClient, TOUCHSCREEN_STATE_CONTACT,
+            TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient,
+        },
     },
     mobile_image_mounter::ImageMounter,
     remote_pairing::{PeerDevice, RemotePairingClient, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native},
@@ -32,14 +35,17 @@ use idevice::{
 };
 use tokio::{net::TcpStream, runtime::Runtime, sync::Mutex, task::JoinHandle, time::timeout};
 
-use gesture::Kind;
+use gesture::{Kind, Variant};
 
 const HID_SERVICE: &str = "com.apple.coredevice.hid.universalhidservice";
+const INDIGO_SERVICE: &str = "com.apple.coredevice.hid.indigo";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const TUNNEL_TIMEOUT: Duration = Duration::from_secs(8);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(8);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
+
+const MISSING_IMAGE: &str = "manca l'immagine sviluppatore: apri Indietro e premi Prepara";
 
 const OK: i32 = 0;
 const FAILED: i32 = 1;
@@ -63,6 +69,8 @@ struct HidSession {
     hid: UniversalHidServiceClient<Box<dyn ReadWrite>>,
     /// Read and discard the device's audio and video, so they don't pile up in memory.
     drains: Vec<JoinHandle<()>>,
+    /// Video packets received: none means the stream isn't really running, and iOS drops the touches.
+    packets: Arc<AtomicU64>,
 }
 
 /// Counts gestures: the stream closes only if no other gesture came after the one that scheduled the closing.
@@ -267,7 +275,11 @@ pub unsafe extern "C" fn in_status(
             step("image mounter", TUNNEL_TIMEOUT, ImageMounter::connect_rsd(&mut s.adapter, &mut s.handshake)).await?;
         let mode = step("Modalità sviluppatore", TUNNEL_TIMEOUT, mounter.query_developer_mode_status()).await?;
         let version = s.handshake.properties.get("OSVersion").and_then(|v| v.as_string()).unwrap_or("").to_string();
-        Ok::<_, Failure>((version, mode, s.handshake.services.contains_key(HID_SERVICE)))
+        Ok::<_, Failure>((
+            version,
+            mode,
+            s.handshake.services.contains_key(INDIGO_SERVICE) || s.handshake.services.contains_key(HID_SERVICE),
+        ))
     });
     let result = result.map(|(text, mode, hid)| unsafe {
         put_string(version, &text);
@@ -338,7 +350,7 @@ async fn ensure_hid(s: &mut Session) -> Result<(), Failure> {
         return Err(not_sent("la connessione è caduta"));
     }
     if !s.handshake.services.contains_key(HID_SERVICE) {
-        return Err("manca l'immagine sviluppatore: apri Indietro e premi Prepara (serve iOS 27)".to_string().into());
+        return Err(MISSING_IMAGE.to_string().into());
     }
     let started = timeout(STREAM_TIMEOUT, stream::start_screen_media_stream(&mut s.adapter, &mut s.handshake, 1)).await;
     let stream::ScreenMediaStream { client, audio_udp, video_udp } = match started {
@@ -346,12 +358,24 @@ async fn ensure_hid(s: &mut Session) -> Result<(), Failure> {
         Ok(Err(e)) => return Err(not_sent(e)),
         Err(_) => return Err(not_sent("flusso dello schermo: nessuna risposta")),
     };
+    let packets = Arc::new(AtomicU64::new(0));
+    let counter = packets.clone();
     let drains = vec![
         tokio::spawn(async move { while audio_udp.recv().await.is_ok() {} }),
-        tokio::spawn(async move { while video_udp.recv().await.is_ok() {} }),
+        tokio::spawn(async move {
+            while video_udp.recv().await.is_ok() {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+        }),
     ];
-    // backboardd needs a moment to match the HID surfaces against the stream.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Until video flows the stream isn't running yet; then backboardd needs a moment to match the HID surfaces to it.
+    for _ in 0..20 {
+        if packets.load(Ordering::Relaxed) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(400)).await;
     let hid =
         step("servizio HID", TUNNEL_TIMEOUT, UniversalHidServiceClient::connect_rsd(&mut s.adapter, &mut s.handshake))
             .await;
@@ -362,46 +386,116 @@ async fn ensure_hid(s: &mut Session) -> Result<(), Failure> {
             return Err(not_sent(e));
         }
     };
-    s.hid = Some(HidSession { display: client, hid, drains });
+    s.hid = Some(HidSession { display: client, hid, drains, packets });
     log("HID pronto");
     Ok(())
 }
 
-async fn play(hid: &mut UniversalHidServiceClient<Box<dyn ReadWrite>>, samples: &[(u16, u16)]) -> Result<(), Failure> {
+/// What a touch can do: contact at a point, or lift.
+enum Phase {
+    Start,
+    Move,
+    Lift,
+}
+
+/// Sends Indigo events, the route pymobiledevice3 uses for taps and drags on iOS 27 without a media stream.
+struct Indigo {
+    client: IndigoHidClient<Box<dyn ReadWrite>>,
+    edge: DigitizerEdge,
+}
+
+trait Finger {
+    async fn send(&mut self, phase: Phase, x: f32, y: f32) -> Result<(), IdeviceError>;
+}
+
+impl Finger for Indigo {
+    async fn send(&mut self, phase: Phase, x: f32, y: f32) -> Result<(), IdeviceError> {
+        let event = match phase {
+            Phase::Start => DigitizerEventType::Start,
+            Phase::Move => DigitizerEventType::Position,
+            Phase::Lift => DigitizerEventType::End,
+        };
+        self.client.send_digitizer((x.into(), y.into()), None, event, self.edge, DigitizerTarget::MainScreen).await
+    }
+}
+
+impl Finger for UniversalHidServiceClient<Box<dyn ReadWrite>> {
+    async fn send(&mut self, phase: Phase, x: f32, y: f32) -> Result<(), IdeviceError> {
+        let state = match phase {
+            Phase::Start | Phase::Move => TOUCHSCREEN_STATE_CONTACT,
+            Phase::Lift => TOUCHSCREEN_STATE_RELEASE,
+        };
+        self.send_touchscreen(state, gesture::units(x), gesture::units(y), None).await
+    }
+}
+
+async fn play(finger: &mut impl Finger, samples: &[(f32, f32)]) -> Result<(), Failure> {
     let mut last = None;
     for &(x, y) in samples {
-        let sent = step("tocco", SEND_TIMEOUT, hid.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, x, y, None)).await;
-        if let Err(e) = sent {
+        let phase = if last.is_none() { Phase::Start } else { Phase::Move };
+        if let Err(e) = step("tocco", SEND_TIMEOUT, finger.send(phase, x, y)).await {
             // Nothing sent: safe to reconnect and retry. Otherwise lift the finger and give up, or a retry could
             // go back twice.
             let Some((x, y)) = last else { return Err(not_sent(e)) };
-            let _ = timeout(SEND_TIMEOUT, hid.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None)).await;
+            let _ = timeout(SEND_TIMEOUT, finger.send(Phase::Lift, x, y)).await;
             return Err(e.into());
         }
         last = Some((x, y));
         tokio::time::sleep(Duration::from_millis(gesture::SAMPLE_MS)).await;
     }
     if let Some((x, y)) = last {
-        step("rilascio", SEND_TIMEOUT, hid.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None)).await?;
+        step("rilascio", SEND_TIMEOUT, finger.send(Phase::Lift, x, y)).await?;
     }
     Ok(())
 }
 
-/// Plays one "back" gesture in the app in front. The stream then stays open for `idle_seconds`, so the next ones are
-/// immediate.
+async fn play_indigo(s: &mut Session, variant: Variant, samples: &[(f32, f32)]) -> Result<(), Failure> {
+    // A connection per gesture: opening one takes a round trip, so it also shows that the tunnel is alive.
+    let client =
+        step("servizio dei tocchi", CONNECT_TIMEOUT, IndigoHidClient::connect_rsd(&mut s.adapter, &mut s.handshake))
+            .await
+            .map_err(not_sent)?;
+    let edge = if variant.left_edge { DigitizerEdge::Left } else { DigitizerEdge::None };
+    let mut finger = Indigo { client, edge };
+    play(&mut finger, samples).await?;
+    // The device handles events asynchronously: closing at once can lose the last one.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    Ok(())
+}
+
+async fn play_raw(s: &mut Session, samples: &[(f32, f32)]) -> Result<(), Failure> {
+    ensure_hid(s).await?;
+    let open = s.hid.as_mut().ok_or_else(|| not_sent("HID chiuso"))?;
+    let result = play(&mut open.hid, samples).await;
+    log(&format!("pacchetti video ricevuti: {}", open.packets.load(Ordering::Relaxed)));
+    result
+}
+
+/// Plays one "back" gesture in the app in front, in the way `variant` says (an index of `gesture::VARIANTS`). The
+/// media stream, for the variants that need it, stays open for `idle_seconds` after the last gesture.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn in_back(kind: u8, x: f32, y: f32, idle_seconds: u32, error: *mut *mut c_char) -> i32 {
+pub unsafe extern "C" fn in_back(
+    kind: u8,
+    variant: u8,
+    x: f32,
+    y: f32,
+    idle_seconds: u32,
+    error: *mut *mut c_char,
+) -> i32 {
     let result = runtime().block_on(async move {
         let kind = Kind::from_raw(kind).ok_or_else(|| "gesto sconosciuto".to_string())?;
+        let variant = *gesture::VARIANTS.get(usize::from(variant)).ok_or_else(|| "metodo sconosciuto".to_string())?;
+        let samples = gesture::samples(kind, x, y, variant.start);
         let mut guard = session().lock().await;
         let s = guard.as_mut().ok_or_else(|| not_sent("non connesso"))?;
-        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-        let result = async {
-            ensure_hid(s).await?;
-            let open = s.hid.as_mut().ok_or_else(|| not_sent("HID chiuso"))?;
-            play(&mut open.hid, &gesture::samples(kind, x, y)).await
+        if !variant.raw_reports {
+            if !s.handshake.services.contains_key(INDIGO_SERVICE) {
+                return Err(MISSING_IMAGE.to_string().into());
+            }
+            return play_indigo(s, variant, &samples).await;
         }
-        .await;
+        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        let result = play_raw(s, &samples).await;
         drop(guard);
         tokio::spawn(close_when_idle(generation, Duration::from_secs(idle_seconds.into())));
         result

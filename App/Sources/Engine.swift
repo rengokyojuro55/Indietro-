@@ -91,9 +91,11 @@ enum Engine {
         }
     }
 
-    static func back(_ kind: BackKind, x: Double, y: Double, idleSeconds: Int) async throws {
+    static let variants = Int(IN_VARIANTS)
+
+    static func back(_ kind: BackKind, variant: Int, x: Double, y: Double, idleSeconds: Int) async throws {
         try await run { error in
-            (in_back(kind.rawValue, Float(x), Float(y), UInt32(clamping: idleSeconds), error), ())
+            (in_back(kind.rawValue, UInt8(clamping: variant), Float(x), Float(y), UInt32(clamping: idleSeconds), error), ())
         }
     }
 

@@ -8,12 +8,13 @@ enum Keys {
     static let height = "height"
     static let idle = "idleSeconds"
     static let keepAlive = "keepAlive"
+    static let variant = "variant"
     static let buttonX = "buttonX"
     static let buttonY = "buttonY"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
-            host: "10.7.0.1", port: 49152, height: 0.5, idle: 60, keepAlive: true, buttonX: 0.07, buttonY: 0.095,
+            host: "10.7.0.1", port: 49152, height: 0.5, idle: 60, keepAlive: true, variant: 0, buttonX: 0.07, buttonY: 0.095,
         ])
     }
 }
@@ -39,6 +40,7 @@ final class Controller: ObservableObject {
     @Published private(set) var phase = Phase.idle
     @Published private(set) var pairing = Pairing.idle
     @Published private(set) var hasPairingFile = false
+    @Published private(set) var testPassed = false
 
     private var defaults: UserDefaults { .standard }
 
@@ -191,23 +193,33 @@ final class Controller: ObservableObject {
 
     // MARK: - Il gesto
 
-    func back(_ kind: BackKind) async throws {
+    /// Senza `variant` usa il metodo trovato con la prova.
+    func back(_ kind: BackKind, variant: Int? = nil) async throws {
+        let variant = variant ?? defaults.integer(forKey: Keys.variant)
+        Log.shared.add("gesto \(kind), metodo \(variant + 1)")
         do {
-            try await send(kind)
+            try await send(kind, variant: variant)
         } catch let failure as Engine.Failure where failure.canRetry {
             // La sessione non c'era o è caduta, e nessun tocco è partito.
             try await connect()
-            try await send(kind)
+            try await send(kind, variant: variant)
         }
     }
 
-    private func send(_ kind: BackKind) async throws {
+    /// Il metodo che ha funzionato nella prova: lo useranno anche Comandi Rapidi.
+    func keep(variant: Int) {
+        defaults.set(variant, forKey: Keys.variant)
+        Log.shared.add("prova riuscita con il metodo \(variant + 1)")
+        testPassed = true
+    }
+
+    private func send(_ kind: BackKind, variant: Int) async throws {
         let point: (x: Double, y: Double)
         switch kind {
         case .edgeSwipe: point = (0, defaults.double(forKey: Keys.height))
         case .topButton: point = (defaults.double(forKey: Keys.buttonX), defaults.double(forKey: Keys.buttonY))
         case .pullDown: point = (0.5, 0.12)
         }
-        try await Engine.back(kind, x: point.x, y: point.y, idleSeconds: defaults.integer(forKey: Keys.idle))
+        try await Engine.back(kind, variant: variant, x: point.x, y: point.y, idleSeconds: defaults.integer(forKey: Keys.idle))
     }
 }

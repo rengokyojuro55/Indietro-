@@ -19,7 +19,6 @@ struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Keys.host) private var host = "10.7.0.1"
     @AppStorage(Keys.height) private var height = 0.5
-    @AppStorage(Keys.idle) private var idle = 60
     @AppStorage(Keys.keepAlive) private var keepAlive = true
     @State private var importing = false
     @State private var importError: String?
@@ -114,10 +113,13 @@ struct MainView: View {
     private var test: some View {
         Section {
             NavigationLink("Prova lo swipe") { TestView() }
+            if controller.testPassed {
+                Label("Funziona", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            }
         } header: {
             Text("3. Prova")
         } footer: {
-            Text("Si apre una schermata che dopo due secondi deve chiudersi da sola.")
+            Text("Si apre una schermata che deve chiudersi da sola in pochi secondi. L'app prova più metodi e tiene il primo che funziona. Falla almeno una volta.")
         }
     }
 
@@ -134,11 +136,6 @@ struct MainView: View {
     private var settings: some View {
         Section {
             Toggle("Sempre pronto in background", isOn: $keepAlive)
-            Picker("Tieni aperto il collegamento", selection: $idle) {
-                Text("15 secondi").tag(15)
-                Text("1 minuto").tag(60)
-                Text("5 minuti").tag(300)
-            }
             VStack(alignment: .leading) {
                 Text("Altezza dello swipe: \(Int(height * 100)) %")
                 Slider(value: $height, in: 0.2...0.8)
@@ -148,7 +145,7 @@ struct MainView: View {
         } header: {
             Text("Impostazioni")
         } footer: {
-            Text("Il primo gesto dopo una pausa è più lento, i successivi sono immediati. Tenere il collegamento aperto più a lungo consuma più batteria.")
+            Text("Senza \"Sempre pronto\" iOS sospende l'app e il primo gesto dopo una pausa è più lento.")
         }
     }
 
@@ -162,27 +159,3 @@ struct MainView: View {
     }
 }
 
-/// Si chiude da sola se il gesto arriva davvero allo schermo.
-struct TestView: View {
-    @State private var message = "Non toccare lo schermo…"
-
-    var body: some View {
-        Text(message)
-            .multilineTextAlignment(.center)
-            .padding()
-            .navigationTitle("Prova")
-            .navigationBarTitleDisplayMode(.inline)
-            .task {
-                do {
-                    try await Task.sleep(for: .seconds(2))
-                    try await Controller.shared.back(.edgeSwipe)
-                    try await Task.sleep(for: .seconds(2))
-                    message = "Il gesto è stato inviato ma la schermata è ancora aperta: iOS lo ha ignorato. Copia il registro dalla pagina principale."
-                } catch is CancellationError {
-                    // La schermata si è chiusa: ha funzionato.
-                } catch {
-                    message = error.localizedDescription
-                }
-            }
-    }
-}

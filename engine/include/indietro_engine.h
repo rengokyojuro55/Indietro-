@@ -21,8 +21,10 @@ int32_t in_status(char **version, uint8_t *developer_mode, uint8_t *hid_availabl
 int32_t in_mount_ddi(const char *image, const char *manifest, const char *trust_cache, char **error);
 
 // kind: 0 = swipe dal bordo sinistro, 1 = tocco sul pulsante in alto, 2 = trascina giu'.
-// x, y sono frazioni dello schermo (0-1). Il flusso resta aperto per idle_seconds dopo l'ultimo gesto.
-int32_t in_back(uint8_t kind, float x, float y, uint32_t idle_seconds, char **error);
+// variant: quale metodo usare, da 0 a IN_VARIANTS - 1 (gesture::VARIANTS); 0-2 non aprono il flusso dello schermo.
+// x, y sono frazioni dello schermo (0-1). Il flusso, se serve, resta aperto per idle_seconds dopo l'ultimo gesto.
+#define IN_VARIANTS 5
+int32_t in_back(uint8_t kind, uint8_t variant, float x, float y, uint32_t idle_seconds, char **error);
 
 // Crea il file di pairing su questo iPhone (iOS 27+). Dopo in_pair_prepare l'app annuncia il servizio Bonjour
 // `_remotepairing-pairable-host._tcp` con nome, porta e record TXT ("chiave\tvalore", uno per riga) restituiti, poi

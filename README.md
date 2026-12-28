@@ -2,12 +2,12 @@
 
 Un'app per iPhone che torna indietro in qualsiasi app, senza jailbreak. Un pulsante di AssistiveTouch, il doppio tocco sul retro o il tasto Azione fanno partire uno swipe dal bordo sinistro nell'app aperta in quel momento.
 
-**Stato: prototipo.** L'app si compila su GitHub e i test del motore passano. Non è ancora stata provata su un iPhone.
+**Stato: prototipo.** Su iOS 27.2 il file di pairing, il collegamento e l'immagine sviluppatore funzionano. Lo swipe è ancora da confermare.
 
 ## Come funziona
 
 1. L'app si collega ai servizi sviluppatore dello stesso iPhone, tramite LocalDevVPN e un file di pairing che crea da sola, come fa [idevice_pair](https://github.com/jkcoxson/idevice_pair) dal computer.
-2. Apre il servizio HID di CoreDevice, quello che Xcode usa per comandare un iPhone dal Mac.
+2. Usa il servizio HID di CoreDevice, quello che Xcode usa per comandare un iPhone dal Mac, con gli eventi "Indigo" che non aprono il flusso dello schermo.
 3. Quando attivi il comando, invia uno swipe dal bordo sinistro. Per l'app aperta è come se lo facessi con il dito.
 
 ## Limiti
@@ -42,4 +42,4 @@ Il file di pairing dà accesso ai servizi sviluppatore dell'iPhone: non condivid
 
 ## Crediti
 
-Licenza MIT. Usa [idevice](https://github.com/jkcoxson/idevice) di Jackson Coxson. Connessione e invio dei tocchi derivano da [TapFlow](https://github.com/Hilbert0619/TapFlow). La scelta della porta segue idevice_pair.
+Licenza MIT. Usa [idevice](https://github.com/jkcoxson/idevice) di Jackson Coxson. Connessione e invio dei tocchi derivano da [TapFlow](https://github.com/Hilbert0619/TapFlow). La scelta della porta segue idevice_pair. I tocchi senza flusso dello schermo seguono quanto documentato da [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).

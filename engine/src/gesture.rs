@@ -1,7 +1,7 @@
 //! The touches behind each "back" action, and the choice of the pairing port. No dependencies, so it's testable
-//! anywhere. Screen units go from 0 to 65535 on both axes, in the iPhone's portrait orientation.
+//! anywhere. Points are fractions of the screen, in the iPhone's portrait orientation.
 
-pub const SAMPLE_MS: u64 = 12;
+pub const SAMPLE_MS: u64 = 15;
 pub const DEFAULT_PORT: u16 = 49152;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,30 +25,50 @@ impl Kind {
     }
 }
 
-fn units(fraction: f32) -> u16 {
-    if fraction.is_nan() {
-        return 0;
-    }
+/// Raw reports count from 0 to 65535 on both axes.
+pub fn units(fraction: f32) -> u16 {
     (fraction.clamp(0.0, 1.0) * 65535.0).round() as u16
 }
 
-/// The contact samples to send, `SAMPLE_MS` apart; the finger lifts at the last one. `x` and `y` are the point to
-/// touch; a swipe from the edge only uses `y`.
-pub fn samples(kind: Kind, x: f32, y: f32) -> Vec<(u16, u16)> {
+/// A way of delivering the touches. Which ones iOS honours has changed between versions, so the app tries them in
+/// order on a test screen and keeps the first that works.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Variant {
+    /// Raw reports to the touchscreen surface, which need a media stream, instead of Indigo events, which don't.
+    pub raw_reports: bool,
+    /// Mark the swipe as coming from the left edge of the screen.
+    pub left_edge: bool,
+    /// Where the edge swipe starts, as a fraction of the width.
+    pub start: f32,
+}
+
+pub const VARIANTS: [Variant; 5] = [
+    Variant { raw_reports: false, left_edge: false, start: 0.0 },
+    Variant { raw_reports: false, left_edge: false, start: 0.02 },
+    Variant { raw_reports: false, left_edge: true, start: 0.0 },
+    Variant { raw_reports: true, left_edge: false, start: 0.0 },
+    Variant { raw_reports: true, left_edge: false, start: 0.02 },
+];
+
+/// The points to touch, `SAMPLE_MS` apart, as fractions of the screen; the finger lifts at the last one. `x` and `y`
+/// are the point to touch; a swipe from the edge only uses `y`.
+pub fn samples(kind: Kind, x: f32, y: f32, start: f32) -> Vec<(f32, f32)> {
+    let clamp = |v: f32| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
+    let (x, y) = (clamp(x), clamp(y));
     match kind {
         // Past half the screen and still moving when it lifts, so the pop completes.
-        Kind::EdgeSwipe => line((0.0, y), (0.75, y), 14),
-        // About 50 ms on the same spot.
-        Kind::TopButton => vec![(units(x), units(y)); 5],
-        Kind::PullDown => line((x, y), (x, (y + 0.65).min(0.95)), 18),
+        Kind::EdgeSwipe => line((start, y), (0.75, y), 20),
+        // About 75 ms on the same spot.
+        Kind::TopButton => vec![(x, y); 5],
+        Kind::PullDown => line((x, y), (x, (y + 0.65).min(0.95)), 20),
     }
 }
 
-fn line(from: (f32, f32), to: (f32, f32), steps: u16) -> Vec<(u16, u16)> {
+fn line(from: (f32, f32), to: (f32, f32), steps: u16) -> Vec<(f32, f32)> {
     (0..=steps)
         .map(|i| {
             let t = f32::from(i) / f32::from(steps);
-            (units(from.0 + (to.0 - from.0) * t), units(from.1 + (to.1 - from.1) * t))
+            (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t)
         })
         .collect()
 }
@@ -79,34 +99,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn edge_swipe_starts_at_the_very_edge_and_goes_right() {
-        let s = samples(Kind::EdgeSwipe, 0.9, 0.5);
-        assert_eq!(s[0], (0, 32768));
-        assert!(s.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 == w[0].1));
-        assert!(s.last().unwrap().0 > 40000);
-        // A fast flick, not a slow drag.
-        assert!(s.len() as u64 * SAMPLE_MS < 250);
+    fn edge_swipe_goes_right_from_where_the_variant_says() {
+        for variant in VARIANTS {
+            let s = samples(Kind::EdgeSwipe, 0.9, 0.5, variant.start);
+            assert_eq!(s[0], (variant.start, 0.5));
+            assert!(s.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 == w[0].1));
+            assert!(s.last().unwrap().0 > 0.6);
+            // A flick, neither too slow nor so short that iOS misses it.
+            assert!((250..400).contains(&(s.len() as u64 * SAMPLE_MS)));
+        }
     }
 
     #[test]
     fn tap_stays_put() {
-        let s = samples(Kind::TopButton, 0.07, 0.095);
-        assert!(s.iter().all(|p| *p == s[0]));
+        let s = samples(Kind::TopButton, 0.07, 0.095, 0.0);
+        assert!(s.iter().all(|p| *p == (0.07, 0.095)));
         assert!((40..=100).contains(&(s.len() as u64 * SAMPLE_MS)));
     }
 
     #[test]
     fn pull_down_goes_down_and_stays_clear_of_the_home_bar() {
         for y in [0.0, 0.12, 0.5, 0.9] {
-            let s = samples(Kind::PullDown, 0.5, y);
+            let s = samples(Kind::PullDown, 0.5, y, 0.0);
             assert!(s.windows(2).all(|w| w[1].1 >= w[0].1 && w[1].0 == w[0].0));
-            assert!(s.last().unwrap().1 <= units(0.95));
+            assert!(s.last().unwrap().1 <= 0.95001);
         }
     }
 
     #[test]
     fn odd_values_are_clamped() {
-        assert_eq!((units(-1.0), units(2.0), units(f32::NAN)), (0, 65535, 0));
+        assert_eq!((units(-1.0), units(0.5), units(2.0)), (0, 32768, 65535));
+        assert_eq!(samples(Kind::TopButton, f32::NAN, 7.0, 0.0)[0], (0.0, 1.0));
         assert_eq!(Kind::from_raw(9), None);
     }
 
