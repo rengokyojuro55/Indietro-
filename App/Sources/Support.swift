@@ -87,38 +87,6 @@ enum DeveloperDiskImage {
     }
 }
 
-/// Trova la porta del pairing remoto con Bonjour: iOS la cambia. Il motore riconosce questo iPhone tra i risultati
-/// con l'authTag, come fa idevice_pair.
-@MainActor
-final class PairingDiscovery: NSObject, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
-    private let browser = NetServiceBrowser()
-    private var pending: [NetService] = []
-    private var lines: [String] = []
-
-    /// Una riga per servizio: porta, identifier e authTag separati da tabulazioni.
-    static func services(seconds: Double = 3) async -> String {
-        let discovery = PairingDiscovery()
-        discovery.browser.delegate = discovery
-        discovery.browser.searchForServices(ofType: "_remotepairing._tcp.", inDomain: "local.")
-        try? await Task.sleep(for: .seconds(seconds))
-        discovery.browser.stop()
-        discovery.pending.forEach { $0.stop() }
-        return discovery.lines.joined(separator: "\n")
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        pending.append(service)
-        service.delegate = self
-        service.resolve(withTimeout: 3)
-    }
-
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        let record = sender.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
-        func value(_ key: String) -> String { record[key].flatMap { String(data: $0, encoding: .utf8) } ?? "" }
-        lines.append("\(sender.port)\t\(value("identifier"))\t\(value("authTag"))")
-    }
-}
-
 /// Annuncia l'app come computer abbinabile: compare in Impostazioni → Privacy e sicurezza → Modalità sviluppatore.
 @MainActor
 final class PairingAdvertisement: NSObject, @preconcurrency NetServiceDelegate {

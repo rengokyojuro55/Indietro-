@@ -107,7 +107,7 @@ struct MainView: View {
         } header: {
             Text("2. Prepara")
         } footer: {
-            Text("Attiva prima LocalDevVPN. Dopo ogni riavvio dell'iPhone premi di nuovo Prepara.")
+            Text("Attiva prima il Wi-Fi e LocalDevVPN. Dopo ogni riavvio dell'iPhone premi di nuovo Prepara.")
         }
     }
 

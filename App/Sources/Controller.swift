@@ -135,20 +135,50 @@ final class Controller: ObservableObject {
         KeepAlive.shared.start()
     }
 
-    /// Prima l'ultima porta buona, poi quella che dice Bonjour.
+    /// Prima l'ultima porta buona, poi quella che dice Bonjour, due volte: il servizio può metterci un attimo.
     private func connect() async throws {
         refresh()
         guard hasPairingFile else { throw Engine.Failure(message: "Manca il file di pairing.") }
         let host = defaults.string(forKey: Keys.host) ?? "10.7.0.1"
-        var port: UInt16
-        do {
-            port = try await Engine.connect(pairingFile: pairingFile, host: host,
-                                            services: "\(defaults.integer(forKey: Keys.port))")
-        } catch {
-            let services = await PairingDiscovery.services()
-            port = try await Engine.connect(pairingFile: pairingFile, host: host, services: services)
+        let network = await NetworkState.current()
+        Log.shared.add("rete: \(network.summary)")
+        guard network.vpn else { throw Engine.Failure(message: "Attiva LocalDevVPN, poi riprova.") }
+
+        var services = "\(defaults.integer(forKey: Keys.port))"
+        var lastError: Error?
+        for attempt in 0..<3 {
+            if attempt > 0 { services = await PairingDiscovery.services() }
+            do {
+                let port = try await Engine.connect(pairingFile: pairingFile, host: host, services: services)
+                defaults.set(Int(port), forKey: Keys.port)
+                return
+            } catch {
+                lastError = error
+            }
         }
-        defaults.set(Int(port), forKey: Keys.port)
+        let message = lastError?.localizedDescription ?? "errore sconosciuto"
+        throw Engine.Failure(message: Self.explain(message, network: network, found: !services.isEmpty))
+    }
+
+    /// Traduce gli errori più comuni in qualcosa da fare. Quello originale resta nel registro.
+    private static func explain(_ message: String, network: NetworkState, found: Bool) -> String {
+        let refused = message.contains("ConnectionRefused") || message.contains("nessuna risposta")
+        if refused, network.cellular, !network.wifi {
+            return "Sei sulla rete cellulare, dove iOS non rende raggiungibile il servizio. Collegati a un Wi-Fi e "
+                + "riprova. Senza Wi-Fi: lascia attiva LocalDevVPN, attiva la modalità aereo, premi Prepara e poi "
+                + "disattivala."
+        }
+        if refused, !found {
+            return "iOS non annuncia il servizio di abbinamento. Controlla in Impostazioni che Indietro abbia "
+                + "l'accesso alla rete locale. Se c'è già, riavvia l'iPhone, attiva LocalDevVPN e riprova."
+        }
+        if refused {
+            return "Il servizio c'è ma rifiuta la connessione. Riavvia l'iPhone, attiva LocalDevVPN e riprova."
+        }
+        if message.contains("ConnectionReset") || message.contains("PairVerifyFailed") {
+            return "L'iPhone non accetta questo file di pairing. Creane uno nuovo e riprova."
+        }
+        return message
     }
 
     /// Dove sta il pulsante "indietro" delle barre di navigazione su questo schermo.
