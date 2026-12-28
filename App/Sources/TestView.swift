@@ -23,7 +23,9 @@ struct TestView: View {
             do {
                 try await Task.sleep(for: .seconds(variant == 0 ? 1.5 : 0.8))
             } catch {
-                return // Chiusa a mano prima del gesto.
+                // Chiusa in ritardo dal metodo precedente, oppure a mano prima di cominciare.
+                if variant > 0, failure == nil { Controller.shared.keep(variant: variant - 1) }
+                return
             }
             message = "Metodo \(variant + 1) di \(Engine.variants)\nNon toccare lo schermo…"
             do {
